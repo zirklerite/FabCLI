@@ -210,6 +210,8 @@ impl PaymentHost {
             });
         let webview = crate::webview_host::build_webview(builder, &window)
             .map_err(|e| FabCliError::Generic(format!("checkout window: {e}")))?;
+        #[cfg(target_os = "linux")]
+        name_a_language(&webview);
         let mut host = PaymentHost {
             webview,
             window,
@@ -353,6 +355,31 @@ impl PaymentHost {
     }
 }
 
+/// WebKitGTK takes `navigator.language` from the process locale and
+/// turns `C.UTF-8` (the default in WSL, containers and SSH sessions)
+/// into `C`. Epic's checkout passes it to `new Intl.Locale`, which
+/// throws, and the page stays blank. Name a real language instead.
+#[cfg(target_os = "linux")]
+fn name_a_language(webview: &wry::WebView) {
+    use webkit2gtk::{WebContextExt, WebViewExt};
+    use wry::WebViewExtUnix;
+    let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default();
+    if is_c_locale(&locale) {
+        if let Some(context) = webview.webview().context() {
+            context.set_preferred_languages(&["en-US"]);
+        }
+    }
+}
+
+/// The locales WebKitGTK can't turn into a language tag.
+#[cfg(target_os = "linux")]
+fn is_c_locale(locale: &str) -> bool {
+    locale.is_empty() || locale == "C" || locale == "POSIX" || locale.starts_with("C.")
+}
+
 /// What one page event means once the order button was pressed.
 #[derive(Debug, PartialEq)]
 enum AfterClick {
@@ -446,6 +473,17 @@ mod tests {
         let mut none = zero();
         none.as_object_mut().unwrap().remove("pricing");
         assert!(!allow_confirm_order(Some(&init(none)), "7e747aec"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn c_locales_get_a_named_language() {
+        for l in ["", "C", "POSIX", "C.UTF-8", "C.utf8"] {
+            assert!(is_c_locale(l), "{l}");
+        }
+        for l in ["en_US.UTF-8", "zh_TW.UTF-8", "de_DE", "Ca_ES"] {
+            assert!(!is_c_locale(l), "{l}");
+        }
     }
 
     /// Synthetic event streams after the order button was pressed.

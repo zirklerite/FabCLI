@@ -10,7 +10,9 @@ Three commands add free assets to the library. None can buy anything.
 
 **Batch input:** `--uids a,b,c`, `--stdin` (one per line),
 `--from-stdin-json` (`fabcli search` output), and for `claim-batch`
-`--from-library`. A batch uses one Fab session; prefer it over a loop
+`--from-library`. `claim-promo-batch` with none of them claims every
+current promo (it runs the `min_discount_percentage=100` search itself,
+all pages). A batch uses one Fab session; prefer it over a loop
 for more than two UIDs.
 
 **Read `ok`, not the exit code.** Exit 0 can still be "not claimed":

@@ -6,7 +6,7 @@
   "requires_auth": true,
   "steps": [
     {
-      "command": ["search", "--filter", "min_discount_percentage=100", "--sort=-createdAt", "--with-ownership"],
+      "command": ["search", "--filter", "min_discount_percentage=100", "--sort=-createdAt", "--limit", "100", "--with-ownership"],
       "why": "List the current promos (the fab.com/limited-time-free page); is_free=1 misses them",
       "check": "show the rows with owned:false and ask the user before claiming"
     },
@@ -21,6 +21,7 @@
     }
   ],
   "notes": [
+    "Without the preview, fabcli claim-promo-batch with no input claims every current promo in one command (it runs this search itself, every page). Use it only when the user asked for the whole set.",
     "An order is placed only when Epic's checkout total is exactly 0; anything else is refused before ordering.",
     "If hCaptcha wants a challenge, the window appears and stderr says so: tell the user to solve it.",
     "cart_not_empty means the user's own Fab cart has items: they empty it on fab.com, then re-run.",

@@ -1121,7 +1121,7 @@ dependencies = [
 
 [[package]]
 name = "fabcli"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "aes-gcm",
  "assert_cmd",
@@ -1149,6 +1149,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "webbrowser",
+ "webkit2gtk",
  "windows",
  "wry",
  "zip",

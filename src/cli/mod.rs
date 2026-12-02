@@ -105,7 +105,7 @@ pub enum Command {
     },
 
     /// Claim several promo assets in one go (one session, one checkout
-    /// window).
+    /// window). With no UIDs, claims every current promo.
     ClaimPromoBatch(claim_promo::ClaimPromoBatchArgs),
 
     /// Claim multiple free Fab assets in one command (one Fab session

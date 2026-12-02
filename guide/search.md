@@ -7,7 +7,13 @@ fabcli search -q "medieval kitbash" --filter channels=unreal-engine --filter is_
 Every filter is a Fab URL key passed as `--filter KEY=VALUE`
 (repeatable). Other flags: `-q/--query`, `--sort`, `--count`,
 `--cursor` (from `cursors.next`), `--with-ownership` (adds
-`owned: bool` per row; needs a login).
+`owned: bool` per row; needs a login), `--limit N` (below).
+
+**A bare `search` is one page.** Fab sends no total; `cursors.next`
+is `null` on the last page. Before piping into a batch command, add
+`--limit` (for example `--limit 500`): it merges the pages, sets
+`cursors` to `null`, and adds `meta: {count, truncated, pages}`;
+`truncated: true` means more rows existed.
 
 **Common filters:**
 

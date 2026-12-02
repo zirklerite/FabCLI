@@ -13,6 +13,7 @@ mod fab_session;
 mod fab_sso_webview;
 mod library_cache;
 mod output;
+mod paging;
 mod promo_checkout;
 mod release;
 mod session;

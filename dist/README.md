@@ -1,5 +1,7 @@
 # FabCLI
 
+**Claim this month's free assets in one command:** `fabcli claim-promo-batch`.
+
 Command-line tool for the Epic Games Store and Fab marketplace,
 designed to be driven by AI coding agents (Claude Code, Cursor,
 Codex CLI, Gemini CLI) — and usable by humans directly too.
@@ -132,6 +134,7 @@ fabcli search -q "medieval kitbash" --filter channels=unreal-engine
 fabcli search --filter is_free=1                              # permanently free assets
 fabcli search --filter min_discount_percentage=100            # Limited Time Free / "Free for the Month"
 fabcli search -q "lamp" --with-ownership                      # decorate results with owned: true/false
+fabcli search --filter is_free=1 --limit 500                  # follow the pages up to 500 rows (a bare search is one page)
 fabcli library                                                # list owned assets (~100s on a 1k-item library; set FABCLI_LIBRARY_CACHE=1 to cache so repeats finish in ~10ms)
 fabcli library --since 2026-11-01 --sort newest               # assets added since a date (server-side filter)
 fabcli library --query castle --seller <sellerId>              # more filters: --tag, --type, --license, --format, --min-rating
@@ -146,7 +149,7 @@ fabcli prices <uid>                                           # offers, incl. li
 fabcli claim <uid>                                            # add a free asset to library
 fabcli claim-batch --uids uid1,uid2,uid3                      # batch claim
 fabcli claim-promo <uid>                                      # claim a 100%-off promo asset (checkout at total 0)
-fabcli search --filter min_discount_percentage=100 | fabcli claim-promo-batch --from-stdin-json   # this month's free set
+fabcli claim-promo-batch                                      # claim this month's free set (every current promo)
 ```
 
 `claim-promo` runs Fab's checkout in a hidden window, because Epic's

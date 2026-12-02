@@ -16,9 +16,11 @@ use crate::output::print_json;
 use crate::promo_checkout::{CheckoutOutcome, PaymentHost};
 use crate::session::Session;
 use clap::Args;
-use egs_api::api::types::fab_search::FabPriceInfo;
+use egs_api::api::types::fab_search::{FabPriceInfo, FabSearchParams};
 use serde_json::{json, Value};
 
+/// With no input option, `claim-promo-batch` finds the current promos
+/// itself: every page of the `min_discount_percentage=100` search.
 #[derive(Args, Debug)]
 pub struct ClaimPromoBatchArgs {
     /// Comma-separated listing UIDs.
@@ -43,8 +45,7 @@ struct PromoRun {
 }
 
 impl PromoRun {
-    async fn start() -> Result<Self, FabCliError> {
-        let mut session = Session::load().await?;
+    async fn start(mut session: Session) -> Result<Self, FabCliError> {
         let mut gate = FabGate::new(session.fab_auth_mode());
         gate.ensure_ready(&mut session).await?;
         Ok(PromoRun {
@@ -217,7 +218,7 @@ fn outcome_error(out: &Value) -> Option<FabCliError> {
 
 pub async fn run(uid: Option<String>, use_stdin: bool, pretty: bool) -> Result<(), FabCliError> {
     let uid = super::read_id_or_stdin(uid, use_stdin)?;
-    let mut run = PromoRun::start().await?;
+    let mut run = PromoRun::start(Session::load().await?).await?;
     let out = run.claim(&uid).await?;
     print_json(&out, pretty);
     match outcome_error(&out) {
@@ -226,42 +227,90 @@ pub async fn run(uid: Option<String>, use_stdin: bool, pretty: bool) -> Result<(
     }
 }
 
+/// Most search pages the no-input promo walk follows (design D3).
+const MAX_PROMO_PAGES: u32 = 20;
+
+/// The current promos' UIDs: every page of Fab's
+/// `min_discount_percentage=100` search, the Limited Time Free set. The
+/// whole walk finishes (or fails) before any cart request.
+async fn current_promo_uids(session: &Session) -> Result<Vec<String>, FabCliError> {
+    let mut params = FabSearchParams {
+        extra_params: Some(vec![("min_discount_percentage".into(), "100".into())]),
+        ..Default::default()
+    };
+    let mut pages = 0;
+    let page = crate::paging::walk(usize::MAX, None, "promo search", async |cursor| {
+        pages += 1;
+        check_page_cap(pages)?;
+        params.cursor = cursor;
+        Ok(serde_json::to_value(
+            session.epic.try_fab_search(&params).await?,
+        )?)
+    })
+    .await?;
+    Ok(page
+        .rows
+        .iter()
+        .filter_map(|r| r.get("uid").and_then(Value::as_str).map(str::to_string))
+        .collect())
+}
+
+/// Fails the walk before it fetches page `page` past the cap.
+fn check_page_cap(page: u32) -> Result<(), FabCliError> {
+    if page > MAX_PROMO_PAGES {
+        return Err(FabCliError::Generic(format!(
+            "promo search: more than {MAX_PROMO_PAGES} pages; nothing was claimed"
+        )));
+    }
+    Ok(())
+}
+
 pub async fn run_batch(args: ClaimPromoBatchArgs, pretty: bool) -> Result<(), FabCliError> {
-    let uids =
-        read_uid_input(args.uids.as_deref(), args.stdin, args.from_stdin_json)?.unwrap_or_default();
-    if uids.is_empty() {
+    let input = read_uid_input(args.uids.as_deref(), args.stdin, args.from_stdin_json)?;
+    if input.as_ref().is_some_and(Vec::is_empty) {
         return Err(FabCliError::InvalidArgs(
-            "no UIDs provided (use --uids, --stdin or --from-stdin-json)".into(),
+            "no UIDs provided (--uids, --stdin or --from-stdin-json gave none)".into(),
         ));
     }
-    let mut run = PromoRun::start().await?;
-    // The spec checks the cart once, before the first UID.
-    if !run.ensure_cart_empty().await? {
-        print_json(&json!({"ok": false, "reason": "cart_not_empty"}), pretty);
-        return Err(FabCliError::Generic("claim-promo: cart_not_empty".into()));
-    }
+    let session = Session::load().await?;
+    let uids = match input {
+        Some(uids) => uids,
+        // No input option: the current promos.
+        None => current_promo_uids(&session).await?,
+    };
 
     let mut results = Vec::with_capacity(uids.len());
     let mut meta = BatchMeta::default();
-    for uid in &uids {
-        let entry = run
-            .claim(uid)
-            .await
-            .unwrap_or_else(|e| error_entry(uid, &e));
-        meta.count(&entry);
-        results.push(entry);
+    // No promo running: an empty batch, with no cart request.
+    if !uids.is_empty() {
+        let mut run = PromoRun::start(session).await?;
+        // The spec checks the cart once, before the first UID.
+        if !run.ensure_cart_empty().await? {
+            print_json(&json!({"ok": false, "reason": "cart_not_empty"}), pretty);
+            return Err(FabCliError::Generic("claim-promo: cart_not_empty".into()));
+        }
+        for uid in &uids {
+            let entry = run
+                .claim(uid)
+                .await
+                .unwrap_or_else(|e| error_entry(uid, &e));
+            meta.count(&entry);
+            results.push(entry);
+        }
     }
-    let failed = meta.non_zero_total + meta.failed > 0;
-    print_json(
-        &json!({"ok": !failed, "results": results, "meta": meta.to_json(uids.len())}),
-        pretty,
-    );
-    if failed {
+    print_json(&batch_envelope(results, &meta), pretty);
+    if !meta.ok() {
         return Err(FabCliError::Generic(
             "claim-promo-batch: some UIDs were refused or failed".into(),
         ));
     }
     Ok(())
+}
+
+/// `claim-promo-batch`'s output: `ok` is false when any UID was refused
+/// (`non_zero_total`) or failed.
+fn batch_envelope(results: Vec<Value>, meta: &BatchMeta) -> Value {
+    json!({"ok": meta.ok(), "results": results, "meta": meta.to_json()})
 }
 
 /// `claim-promo-batch`'s `meta` counters.
@@ -290,9 +339,15 @@ impl BatchMeta {
         }
     }
 
-    fn to_json(&self, total: usize) -> Value {
+    /// No UID was refused (`non_zero_total`) or failed.
+    fn ok(&self) -> bool {
+        self.non_zero_total + self.failed == 0
+    }
+
+    /// `total` is every counted result: each one lands in one counter.
+    fn to_json(&self) -> Value {
         json!({
-            "total": total,
+            "total": self.claimed + self.already_owned + self.skipped_not_promo + self.non_zero_total + self.failed,
             "claimed": self.claimed,
             "already_owned": self.already_owned,
             "skipped_not_promo": self.skipped_not_promo,
@@ -305,6 +360,22 @@ impl BatchMeta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_batch_envelope() {
+        assert_eq!(
+            batch_envelope(vec![], &BatchMeta::default()),
+            json!({"ok": true, "results": [], "meta": {"total": 0, "claimed": 0, "already_owned": 0, "skipped_not_promo": 0, "non_zero_total": 0, "failed": 0}})
+        );
+    }
+
+    #[test]
+    fn promo_walk_stops_past_twenty_pages() {
+        assert!(check_page_cap(1).is_ok());
+        assert!(check_page_cap(MAX_PROMO_PAGES).is_ok());
+        let err = check_page_cap(MAX_PROMO_PAGES + 1).unwrap_err();
+        assert!(err.to_string().contains("nothing was claimed"), "{err}");
+    }
 
     #[test]
     fn batch_meta_counts_each_outcome() {

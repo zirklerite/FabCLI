@@ -1,6 +1,6 @@
 [package]
 name = "fabcli"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 description = "Command-line wrapper around egs-api-rs for driving Epic Games / Fab marketplace APIs from AI agents"
 license = "GPL-3.0-or-later"
@@ -51,6 +51,9 @@ windows = { version = "0.60", features = [
 # GTK bindings for the Linux WebView host. Version choice mirrors
 # what `wry 0.50`'s Linux backend binds against.
 gtk = "0.18"
+# The WebKitGTK view behind wry's WebView (same version wry 0.50 uses),
+# for settings wry doesn't expose: the checkout window's language.
+webkit2gtk = "2.0"
 
 [profile.release]
 opt-level = "z"

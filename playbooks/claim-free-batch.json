@@ -9,9 +9,9 @@
   ],
   "steps": [
     {
-      "command": ["search", "--filter", "is_free=1", "--filter", "published_since=<Since>", "--count", "500", "--with-ownership"],
+      "command": ["search", "--filter", "is_free=1", "--filter", "published_since=<Since>", "--limit", "500", "--with-ownership"],
       "why": "List the candidates and which are already owned",
-      "check": "show the rows with owned:false and ask the user before claiming"
+      "check": "show the rows with owned:false and ask the user before claiming; meta.truncated true means more exist, raise --limit"
     },
     {
       "command": ["claim-batch", "--from-stdin-json"],

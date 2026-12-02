@@ -8,6 +8,7 @@
 
 use crate::error::FabCliError;
 use crate::fab_http::{epic_bearer, fab_url, get_json, http_client};
+use crate::paging::Page;
 use crate::session::Session;
 use serde_json::Value;
 
@@ -91,14 +92,8 @@ pub async fn get(
     get_json(req, context, agents_error).await
 }
 
-/// Rows of a cursor-paginated agents search, up to `limit`.
-pub struct Page {
-    pub rows: Vec<Value>,
-    /// More rows existed than `limit` allowed.
-    pub truncated: bool,
-}
-
-/// Follow `cursors.next` until it runs out or `limit` rows are in.
+/// Follow an agents search's `cursors.next` until it runs out or
+/// `limit` rows are in.
 pub async fn search_all(
     session: Option<&Session>,
     path: &str,
@@ -106,44 +101,14 @@ pub async fn search_all(
     limit: usize,
     context: &str,
 ) -> Result<Page, FabCliError> {
-    let mut rows = Vec::new();
-    let mut cursor: Option<String> = None;
-    let mut seen = std::collections::HashSet::new();
-    loop {
+    crate::paging::walk(limit, None, context, async |cursor| {
         let mut page_params = params.clone();
-        if let Some(c) = &cursor {
-            page_params.set("cursor", c.clone());
+        if let Some(c) = cursor {
+            page_params.set("cursor", c);
         }
-        let mut page = get(session, path, &page_params, context).await?;
-        if let Some(Value::Array(results)) = page.get_mut("results").map(Value::take) {
-            rows.extend(results);
-        }
-        let next = page
-            .get("cursors")
-            .and_then(|c| c.get("next"))
-            .and_then(Value::as_str)
-            .map(str::to_string);
-        if rows.len() >= limit {
-            let truncated = rows.len() > limit || next.is_some();
-            rows.truncate(limit);
-            return Ok(Page { rows, truncated });
-        }
-        match next {
-            // A repeated cursor would loop forever.
-            Some(n) if seen.insert(n.clone()) => cursor = Some(n),
-            Some(_) => {
-                return Err(FabCliError::Generic(format!(
-                    "{context}: Fab repeated a page cursor"
-                )))
-            }
-            None => {
-                return Ok(Page {
-                    rows,
-                    truncated: false,
-                })
-            }
-        }
-    }
+        get(session, path, &page_params, context).await
+    })
+    .await
 }
 
 /// Give a library-search row the listing UID as `uid`, so

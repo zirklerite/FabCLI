@@ -19,8 +19,8 @@ finish; `fabcli auth status` checks the session without a window.
 
 **Pipelines.** Single-ID commands take `--stdin`;
 `claim-batch` and `claim-promo-batch` take `--from-stdin-json`, so
-`fabcli search ... | fabcli claim-batch --from-stdin-json` works with
-no `jq`.
+`fabcli search ... --limit 500 | fabcli claim-batch --from-stdin-json`
+works with no `jq`. A bare `search` is one page: `--limit` follows them.
 
 **Free means two things.** `--filter is_free=1` is permanently free;
 `--filter min_discount_percentage=100` is Fab's Limited Time Free

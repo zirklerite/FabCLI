@@ -272,6 +272,37 @@ fn search_filter_malformed_input_exits_invalid_args() {
 }
 
 #[test]
+fn search_limit_out_of_range_exits_invalid_args() {
+    for limit in ["0", "10001"] {
+        let (mut cmd, _dir) = fabcli();
+        cmd.args(["search", "--limit", limit])
+            .assert()
+            .code(6)
+            .stderr(predicate::str::contains("\"kind\":\"invalid_args\""));
+    }
+    // In range, it parses and reaches the session check.
+    let (mut cmd, _dir) = fabcli();
+    cmd.args(["search", "--limit", "10000"]).assert().code(2);
+}
+
+#[test]
+fn claim_promo_batch_inputs() {
+    // An input option that yields no UIDs is a caller mistake.
+    let (mut cmd, _dir) = fabcli();
+    cmd.args(["claim-promo-batch", "--uids", ""])
+        .assert()
+        .code(6)
+        .stderr(predicate::str::contains("\"kind\":\"invalid_args\""));
+    // No input option searches for the current promos, which needs a
+    // session: it reaches the session check, not an argument error.
+    let (mut cmd, _dir) = fabcli();
+    cmd.args(["claim-promo-batch"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("\"kind\":\"auth_required\""));
+}
+
+#[test]
 fn search_filter_accepted_and_repeatable() {
     // One subprocess proves: clap accepts multiple `--filter`
     // invocations with mixed key shapes (boolean, scalar, multi-valued

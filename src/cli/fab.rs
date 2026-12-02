@@ -47,6 +47,7 @@ Examples:
   fabcli search --filter is_free=1 --filter min_average_rating=4
   fabcli search --filter channels=unreal-engine --filter styles=lowpoly
   fabcli search --filter published_since=2026-04-01 --count 10
+  fabcli search --filter is_free=1 --limit 500     # follow pages up to 500 rows
 
 Run `fabcli skill install`; the skill lists every known filter key
 (channels, styles, technical_features, asset_formats, licenses, etc.)
@@ -72,6 +73,13 @@ pub struct SearchArgs {
     /// Pagination cursor (from previous search results).
     #[arg(long)]
     cursor: Option<String>,
+
+    /// Follow the result pages until this many rows are in, or the
+    /// last page, and print them as one result with
+    /// `meta: {count, truncated, pages}`. Without it, `search` prints
+    /// one page: before piping into a batch command, set it.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=10_000))]
+    limit: Option<u32>,
 
     /// Add a `?KEY=VALUE` filter to the search URL. Repeatable —
     /// `--filter styles=anime --filter styles=lowpoly` emits two
@@ -118,8 +126,10 @@ pub async fn search(args: SearchArgs, pretty: bool) -> Result<(), FabCliError> {
         ..Default::default()
     };
 
-    let raw = session.epic.try_fab_search(&params).await?;
-    let mut json = serde_json::to_value(&raw)?;
+    let mut json = match args.limit {
+        None => serde_json::to_value(session.epic.try_fab_search(&params).await?)?,
+        Some(limit) => search_pages(&session, params, limit as usize).await?,
+    };
     inject_coalesced_fields(&mut json);
 
     if args.with_ownership {
@@ -144,6 +154,31 @@ pub async fn search(args: SearchArgs, pretty: bool) -> Result<(), FabCliError> {
 
     print_json(&json, pretty);
     Ok(())
+}
+
+/// `search --limit`: every page up to `limit` rows, merged into one
+/// `search`-shaped result. `cursors` is null (no single cursor resumes
+/// a merge); `meta` says whether more rows existed.
+async fn search_pages(
+    session: &Session,
+    mut params: FabSearchParams,
+    limit: usize,
+) -> Result<serde_json::Value, FabCliError> {
+    let start = params.cursor.take();
+    let page = crate::paging::walk(limit, start, "search", async |cursor| {
+        params.cursor = cursor;
+        Ok(serde_json::to_value(
+            session.epic.try_fab_search(&params).await?,
+        )?)
+    })
+    .await?;
+    let mut meta = page.meta();
+    meta["pages"] = page.pages.into();
+    let mut json = page.head;
+    json["results"] = page.rows.into();
+    json["cursors"] = serde_json::Value::Null;
+    json["meta"] = meta;
+    Ok(json)
 }
 
 /// Fab's bulk listings-states endpoint accepts up to this many
@@ -498,12 +533,9 @@ async fn library_filtered(
 }
 
 /// `{"results":[…],"meta":{"count","truncated"}}` for an agents search.
-fn agents_envelope(page: crate::fab_agents::Page) -> serde_json::Value {
-    let count = page.rows.len();
-    serde_json::json!({
-        "results": page.rows,
-        "meta": { "count": count, "truncated": page.truncated },
-    })
+fn agents_envelope(page: crate::paging::Page) -> serde_json::Value {
+    let meta = page.meta();
+    serde_json::json!({ "results": page.rows, "meta": meta })
 }
 
 pub async fn library(args: LibraryArgs, pretty: bool) -> Result<(), FabCliError> {
@@ -1762,7 +1794,9 @@ mod tests {
     #[test]
     fn promo_listing_gets_promo_only_and_no_offer_to_post() {
         let offers = vec![promo_offer("o1"), promo_offer("o2")];
-        let kind = crate::fab_pricing::classify(Some(false), &offers, chrono::Utc::now());
+        // A fixed time inside the fixture's promo window.
+        let now = "2026-11-27T00:00:00Z".parse().unwrap();
+        let kind = crate::fab_pricing::classify(Some(false), &offers, now);
         let crate::fab_pricing::FreeKind::Promo(offer) = kind else {
             panic!("expected promo, got {kind:?}");
         };
