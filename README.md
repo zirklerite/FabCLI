@@ -6,7 +6,7 @@ Command-line tool for the Epic Games Store and Fab marketplace,
 designed to be driven by AI coding agents (Claude Code, Cursor,
 Codex CLI, Gemini CLI) — and usable by humans directly too.
 
-![FabCLI driven by an AI agent: searching for free assets and marking which the user already owns](screenshot.png)
+![FabCLI driven by an AI agent: finding this month's free assets and claiming all of them in one command, at a total of 0](screenshot.png)
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=flat&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/zirklerite)
 
